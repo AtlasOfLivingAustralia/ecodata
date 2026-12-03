@@ -388,8 +388,15 @@ class ReportService {
         List<Program> programs = Program.findAllByHubIdAndProgramIdInList(hubId, programIds)
 
         userSummary.projects = projects.collect { Project project ->
+            Program subProgram = Program.findByProgramId(project.programId)
+            Program program = subProgram?.parent
+
+            if (!program) {
+                program = subProgram
+                subProgram = null
+            }
             AccessLevel level = permissions.find{it.entityId == project.projectId}.accessLevel
-            [projectId: project.projectId, grantId: project.grantId, externalId: project.externalId, name: project.name, access: level.name()]
+            [projectId: project.projectId, grantId: project.grantId, externalId: project.externalId, name: project.name, associatedProgram: program?.name ?: "", associatedSubProgram: subProgram?.name ?: "", access: level.name()]
         }
         userSummary.managementUnits = mus.collect { ManagementUnit mu ->
             AccessLevel level = permissions.find{it.entityId == mu.managementUnitId}.accessLevel
@@ -403,7 +410,7 @@ class ReportService {
     }
 
     private void writeUserSummaryHeader(PrintWriter writer) {
-        writer.println("User Id, Name, Email, Last Login, Role, Type, ID, Grant ID, External ID, Name, Access Role")
+        writer.println("User Id, Name, Email, Last Login, Role, Type, ID, Grant ID, External ID, Name, Program, Sub Program, Access Role")
     }
 
     private void writeUsers(Map<String, Map> userSummary, PrintWriter writer) {
@@ -415,7 +422,7 @@ class ReportService {
 
             user.projects?.each { project ->
                 writer.print(firstRow?userDetails:blanks)
-                writer.println("Project,"+project.projectId+","+project.grantId+","+project.externalId+",\""+project.name+"\","+project.access)
+                writer.println("Project,"+project.projectId+","+project.grantId+","+project.externalId+",\""+project.name+"\","+project.associatedProgram+","+project.associatedSubProgram+','+project.access)
                 firstRow = false
             }
             user.managementUnits?.each {
