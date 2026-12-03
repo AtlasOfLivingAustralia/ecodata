@@ -438,9 +438,9 @@ class ReportServiceSpec extends MongoSpec implements ServiceUnitTest<ReportServi
         1 * authService.getUserDetailsById([userId]) >> [users:[(userId):new au.org.ala.web.UserDetails(1, "User", "1", "email", userId, false, ["ROLE_USER"] as Set)]]
         CSVReader reader = new CSVReader(new StringReader(stringWriter.toString()))
         List<String[]> lines = reader.readAll().collect{Arrays.asList(it).collect{it?.trim()}}
-        lines[0] == "User Id, Name, Email, Last Login, Role, Type, ID, Grant ID, External ID, Name, Access Role".split(", ")
-        lines[1] == [userId, "User 1", "email", "Fri Jan 01 11:00:00 AEDT 2021", "caseManager", "Project", "p1", "Grant 1", "External 1", "Project 1", "admin"]
-        lines[2] == ["", "", "", "", "", "Project", "p3", "Grant 3", "External 3", "Project 3", "admin"]
+        lines[0] == "User Id, Name, Email, Last Login, Role, Type, ID, Grant ID, External ID, Name, Program, Sub Program, Access Role".split(", ")
+        lines[1] == [userId, "User 1", "email", "Fri Jan 01 11:00:00 AEDT 2021", "caseManager", "Project", "p1", "Grant 1", "External 1", "Project 1", "Program 1", "", "admin"]
+        lines[2] == ["", "", "", "", "", "Project", "p3", "Grant 3", "External 3", "Project 3", "Program 1", "", "admin"]
         lines[3] == ["", "", "", "", "", "Management Unit", "m1", "", "", "MU 1", "admin"]
         lines[4] == ["", "", "", "", "", "Program", "prg2", "", "", "Program 2", "admin"]
 
@@ -478,7 +478,7 @@ class ReportServiceSpec extends MongoSpec implements ServiceUnitTest<ReportServi
         int count = 0
         spec.each { k, v ->
             count++
-            new Project(projectId:k, name:"Project $count", grantId:"Grant $count", externalId:"External $count", hubId:v).save()
+            new Project(projectId:k, name:"Project $count", grantId:"Grant $count", externalId:"External $count", hubId:v, programId:"prg1").save()
             new UserPermission(userId:userId, entityType:Project.name, entityId:k, accessLevel: AccessLevel.admin).save()
         }
     }
