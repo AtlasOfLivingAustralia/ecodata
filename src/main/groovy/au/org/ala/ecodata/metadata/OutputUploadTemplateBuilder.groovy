@@ -57,7 +57,7 @@ class OutputUploadTemplateBuilder extends XlsExporter {
                 if (data) {
                     data.each { row ->
                         def value = row[it.name]
-                        if (!value instanceof List) {
+                        if (!(value instanceof List)) {
                             return
                         }
                         maxSelections = Math.max(maxSelections, value.size())
