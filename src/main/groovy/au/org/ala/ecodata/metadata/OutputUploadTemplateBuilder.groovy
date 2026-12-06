@@ -514,7 +514,7 @@ class ValidationHandler implements OutputModelProcessor.Processor<ExcelValidatio
                 }
             }
         } else {
-            constraints = node.constraints
+            constraints = node.constraints ?: []
         }
 
         constraints.eachWithIndex { value, i ->
