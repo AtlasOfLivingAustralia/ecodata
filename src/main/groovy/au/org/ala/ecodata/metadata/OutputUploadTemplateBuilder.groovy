@@ -609,12 +609,12 @@ class ValidationHandler implements OutputModelProcessor.Processor<ExcelValidatio
 
     @Override
     def document(node, ExcelValidationContext context) {
-        addHeaderComment("Document uploads are not supported in this template.  Documents should be uploaded via the user interface after uploading the spreadsheet.")
+        addHeaderComment(context, "Document uploads are not supported in this template.  Documents should be uploaded via the user interface after uploading the spreadsheet.")
     }
 
     @Override
     def feature(node, ExcelValidationContext context) {
-        addHeaderComment("Uploading spatial data is not supported in this template.  Please enter spatial data via the user interface after uploading the spreadsheet.")
+        addHeaderComment(context, "Uploading spatial data is not supported in this template.  Please enter spatial data via the user interface after uploading the spreadsheet.")
     }
 
 }
