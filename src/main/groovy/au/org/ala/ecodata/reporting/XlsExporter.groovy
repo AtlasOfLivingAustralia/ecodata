@@ -141,7 +141,7 @@ class XlsExporter extends XlsxExporter {
                 break
             case 3:
                 backgroundColorIndex = IndexedColors.LIGHT_ORANGE.index
-                foregroundColorIndex = IndexedColors.WHITE.index
+                foregroundColorIndex = IndexedColors.BLACK.index
                 break
             case 4:
                 backgroundColorIndex = IndexedColors.LIGHT_GREEN.index
@@ -157,7 +157,7 @@ class XlsExporter extends XlsxExporter {
                 break
             case 8:
                 backgroundColorIndex = IndexedColors.TAN.index
-                foregroundColorIndex = IndexedColors.WHITE.index
+                foregroundColorIndex = IndexedColors.BLACK.index
                 break;
             case 9:
                 backgroundColorIndex = IndexedColors.ORCHID.index
