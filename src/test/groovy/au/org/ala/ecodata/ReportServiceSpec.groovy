@@ -441,8 +441,9 @@ class ReportServiceSpec extends MongoSpec implements ServiceUnitTest<ReportServi
         lines[0] == "User Id, Name, Email, Last Login, Role, Type, ID, Grant ID, External ID, Name, Program, Sub Program, Access Role".split(", ")
         lines[1] == [userId, "User 1", "email", "Fri Jan 01 11:00:00 AEDT 2021", "caseManager", "Project", "p1", "Grant 1", "External 1", "Project 1", "Program 1", "", "admin"]
         lines[2] == ["", "", "", "", "", "Project", "p3", "Grant 3", "External 3", "Project 3", "Program 1", "", "admin"]
-        lines[3] == ["", "", "", "", "", "Management Unit", "m1", "", "", "MU 1", "admin"]
-        lines[4] == ["", "", "", "", "", "Program", "prg2", "", "", "Program 2", "admin"]
+        lines[3] == ["", "", "", "", "", "Management Unit", "m1", "", "", "MU 1", "", "", "admin"]
+        lines[4] == ["", "", "", "", "", "Program", "prg2", "", "", "Program 2", "", "", "admin"]
+        lines[5] == ["", "", "", "", "", "Organisation", "org1", "", "", "Organisation 1", "", "", "admin"]
 
     }
 
@@ -472,6 +473,8 @@ class ReportServiceSpec extends MongoSpec implements ServiceUnitTest<ReportServi
         configureManagementUnits(managementUnits, userId)
         Map programs = ["prg1":"h2", "prg2":"h1"]
         configurePrograms(programs, userId)
+        Map organisations = ["org1":"h1", "org2":"h2"]
+        configureOrganisations(organisations, userId)
     }
 
     private void configureProjects(Map spec, String userId) {
@@ -480,6 +483,14 @@ class ReportServiceSpec extends MongoSpec implements ServiceUnitTest<ReportServi
             count++
             new Project(projectId:k, name:"Project $count", grantId:"Grant $count", externalId:"External $count", hubId:v, programId:"prg1").save()
             new UserPermission(userId:userId, entityType:Project.name, entityId:k, accessLevel: AccessLevel.admin).save()
+        }
+    }
+
+    private void configureOrganisations(Map spec, String userId) {
+        int count = 0
+        spec.each { k, v ->
+            new Organisation(organisationId:k, name:"Organisation "+ (++count), hubId:v).save()
+            new UserPermission(userId:userId, entityType:Organisation.name, entityId:k, accessLevel: AccessLevel.admin).save()
         }
     }
 
