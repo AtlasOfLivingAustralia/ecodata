@@ -381,11 +381,13 @@ class ReportService {
         List projectIds = permissions.findAll{it.entityType == Project.class.name}.collect{it.entityId}
         List muIds = permissions.findAll{it.entityType == ManagementUnit.class.name}.collect{it.entityId}
         List programIds = permissions.findAll{it.entityType == Program.class.name}.collect{it.entityId}
+        List orgIds = permissions.findAll{it.entityType == Organisation.class.name}.collect{it.entityId}
 
         // TODO not sure what to do about organisations at this time.
         List<Project> projects = Project.findAllByHubIdAndProjectIdInList(hubId, projectIds)
         List<ManagementUnit> mus = ManagementUnit.findAllByHubIdAndManagementUnitIdInList(hubId, muIds)
         List<Program> programs = Program.findAllByHubIdAndProgramIdInList(hubId, programIds)
+        List<Organisation> organisations = Organisation.findAllByHubIdAndOrganisationIdInList(hubId, orgIds)
 
         userSummary.projects = projects.collect { Project project ->
             Program subProgram = Program.findByProgramId(project.programId)
@@ -405,6 +407,10 @@ class ReportService {
         userSummary.programs = programs.collect { Program program ->
             AccessLevel level = permissions.find{it.entityId == program.programId}.accessLevel
             [programId: program.programId, name: program.name, access: level.name()]
+        }
+        userSummary.organisations = organisations.collect { Organisation organisation ->
+            AccessLevel level = permissions.find{it.entityId == organisation.organisationId}.accessLevel
+            [organisationId: organisation.organisationId, name: organisation.name, access: level.name()]
         }
         userSummary
     }
@@ -427,12 +433,17 @@ class ReportService {
             }
             user.managementUnits?.each {
                 writer.print(firstRow?userDetails:blanks)
-                writer.println("Management Unit,"+it.managementUnitId+",,,\""+it.name+"\","+it.access)
+                writer.println("Management Unit,"+it.managementUnitId+",,,\""+it.name+"\",,,"+it.access)
                 firstRow = false
             }
             user.programs?.each {
                 writer.print(firstRow?userDetails:blanks)
-                writer.println("Program,"+it.programId+",,,\""+it.name+"\","+it.access)
+                writer.println("Program,"+it.programId+",,,\""+it.name+"\",,,"+it.access)
+                firstRow = false
+            }
+            user.organisations?.each {
+                writer.print(firstRow?userDetails:blanks)
+                writer.println("Organisation,"+it.organisationId+",,,\""+it.name+"\",,,"+it.access)
                 firstRow = false
             }
         }
