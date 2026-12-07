@@ -100,23 +100,28 @@ class ExcelImportService {
 
     private Map mapRow(Map columnMap, Row row, FormulaEvaluator evaluator) {
         Map result = [:]
+        String previousHeader = null
         columnMap.each {k, name ->
             Object value = getCellValue(row, k, evaluator)
             // If there is already a value for an element with the same name, it is a multi-select - convert the
             // result to a List then add the value.
-            if (result[name] && !(result[name] instanceof List)) {
+            if (result[name] != null && previousHeader == name && !(result[name] instanceof List)) {
                 result[name] = [result[name]]
             }
-            if (result[name] instanceof List) {
+            if (result[name] instanceof List || previousHeader == name) {
                 // Don't add blank cells to the list, the way the spreadsheet is setup there is a column per
                 // distinct value for a multi-select.
                 if (value) {
+                    if (!result[name]) {
+                        result[name] = []
+                    }
                     result[name] << value
                 }
             }
             else {
                 result[name] = value
             }
+            previousHeader = name
         }
         result
     }
