@@ -9,6 +9,7 @@ import org.elasticsearch.action.search.SearchScrollRequest
 import org.elasticsearch.client.RequestOptions
 import org.elasticsearch.core.TimeValue
 import org.elasticsearch.search.SearchHit
+import org.springframework.context.MessageSource
 
 import static au.org.ala.ecodata.ElasticIndex.HOMEPAGE_INDEX
 /**
@@ -30,6 +31,7 @@ class ReportService {
     DownloadService downloadService
     ManagementUnitService managementUnitService
     OrganisationService organisationService
+    MessageSource messageSource
 
     def findScoresByLabel(List labels) {
         Score.findAllByLabelInList(labels)
@@ -374,7 +376,8 @@ class ReportService {
     }
 
     private Map processUser(String hubId, User user, List<UserPermission> permissions) {
-        Map userSummary = [userId: user.userId, lastLoginTime:user.getUserHub(hubId).lastLoginTime]
+        Hub hub = Hub.findByHubId(hubId)
+        Map userSummary = [userId: user.userId, lastLoginTime:user.getUserHub(hubId).lastLoginTime, hub:hub]
         List hubPermissions = permissions.findAll{it.entityType == Hub.class.name}
         userSummary.hubPermissions = hubPermissions.collect{it.accessLevel.name()}
 
@@ -419,31 +422,40 @@ class ReportService {
         writer.println("User Id, Name, Email, Last Login, Role, Type, ID, Grant ID, External ID, Name, Program, Sub Program, Access Role")
     }
 
-    private void writeUsers(Map<String, Map> userSummary, PrintWriter writer) {
+    private void writeUsers(Map<String, Map> userSummary, PrintWriter writer, boolean repeatUserInformation = true) {
         userSummary.values().each { user->
             boolean firstRow = true
-            String role = user.hubPermissions?.join(',')?:'none'
+            boolean printUserDetails = repeatUserInformation || firstRow
+            String hubPath = user.hub.urlPath
+            List translatedHubPermissions = user.hubPermissions?.collect { String accessLevel ->
+                messageSource.getMessage('accessLevel.hub.'+hubPath+'.'+accessLevel, null, accessLevel, Locale.getDefault())
+            }
+            String role = translatedHubPermissions?.join(',')?:'none'
             String userDetails = user.userId+","+user.displayName+","+user.email+","+user.lastLoginTime+","+role+','
             String blanks = ",,,,,"
 
             user.projects?.each { project ->
-                writer.print(firstRow?userDetails:blanks)
-                writer.println("Project,"+project.projectId+","+project.grantId+","+project.externalId+",\""+project.name+"\","+project.associatedProgram+","+project.associatedSubProgram+','+project.access)
+                writer.print(printUserDetails?userDetails:blanks)
+                String translatedRole = messageSource.getMessage('accessLevel.project.'+hubPath+'.'+project.access, null, project.access, Locale.getDefault())
+                writer.println("Project,"+project.projectId+","+project.grantId+","+project.externalId+",\""+project.name+"\","+project.associatedProgram+","+project.associatedSubProgram+','+translatedRole)
                 firstRow = false
             }
             user.managementUnits?.each {
-                writer.print(firstRow?userDetails:blanks)
-                writer.println("Management Unit,"+it.managementUnitId+",,,\""+it.name+"\",,,"+it.access)
+                writer.print(printUserDetails?userDetails:blanks)
+                String translatedRole = messageSource.getMessage('accessLevel.managementUnit.'+hubPath+'.'+it.access, null, it.access, Locale.getDefault())
+                writer.println("Management Unit,"+it.managementUnitId+",,,\""+it.name+"\",,,"+translatedRole)
                 firstRow = false
             }
             user.programs?.each {
-                writer.print(firstRow?userDetails:blanks)
-                writer.println("Program,"+it.programId+",,,\""+it.name+"\",,,"+it.access)
+                writer.print(printUserDetails?userDetails:blanks)
+                String translatedRole = messageSource.getMessage('accessLevel.program.'+hubPath+'.'+it.access, null, it.access, Locale.getDefault())
+                writer.println("Program,"+it.programId+",,,\""+it.name+"\",,,"+translatedRole)
                 firstRow = false
             }
             user.organisations?.each {
-                writer.print(firstRow?userDetails:blanks)
-                writer.println("Organisation,"+it.organisationId+",,,\""+it.name+"\",,,"+it.access)
+                writer.print(printUserDetails?userDetails:blanks)
+                String translatedRole = messageSource.getMessage('accessLevel.organisation.'+hubPath+'.'+it.access, null, it.access, Locale.getDefault())
+                writer.println("Organisation,"+it.organisationId+",,,\""+it.name+"\",,,"+translatedRole)
                 firstRow = false
             }
         }
