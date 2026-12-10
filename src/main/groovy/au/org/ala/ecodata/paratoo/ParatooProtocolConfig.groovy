@@ -381,7 +381,17 @@ class ParatooProtocolConfig {
     }
 
     static Map toGeometry(List points) {
-        List coords = points?.findAll { !exclude(it) }.collect {
+        List orderedPoints = []
+        PLOT_POINT_SYMBOL_ORDER.each { String symbol ->
+            orderedPoints.addAll(points?.findAll {
+                !exclude(it) && pointSymbol(it) == symbol
+            } ?: [])
+        }
+        orderedPoints.addAll(points?.findAll {
+            !exclude(it) && !PLOT_POINT_SYMBOL_ORDER.contains(pointSymbol(it))
+        } ?: [])
+
+        List coords = orderedPoints.collect {
             [it.lng, it.lat]
         }
         Map plotGeometry = coords ? [
@@ -391,6 +401,17 @@ class ParatooProtocolConfig {
 
         plotGeometry
     }
+    /**
+     * When the Monitor application sends Plot data to MERIT, the order of the points
+     * cannot be guaranteed. This method orders the points in a consistent order so that the
+     * plot geometry is square.
+     */
+    private static final List<String> PLOT_POINT_SYMBOL_ORDER = [
+            'NW', 'N1', 'N2', 'N3', 'N4', 'N5', 'NE',
+            'E5', 'E4', 'E3', 'E2', 'E1', 'SE',
+            'S5', 'S4', 'S3', 'S2', 'S1', 'SW',
+            'W1', 'W2', 'W3', 'W4', 'W5'
+    ]
 
     static Map createLineStringFeatureFromGeoJSON (List plotLayoutPoints, String name, String plotLayoutId, String notes  = "") {
         Map plotGeometry = toLineStringGeometry(plotLayoutPoints)
@@ -417,7 +438,11 @@ class ParatooProtocolConfig {
     }
 
     private static boolean exclude(Map point) {
-        point.name?.data?.attributes?.symbol == "C" || point.name?.symbol == "C"// The plot layout has a centre point that we don't want
+        pointSymbol(point) == "C"// The plot layout has a centre point that we don't want
+    }
+
+    private static String pointSymbol(Map point) {
+        point?.name?.symbol ?: point?.name?.data?.attributes?.symbol
     }
 
     // Accepts a Map or ParatooPlotSelectionData as this is used by two separate calls.
