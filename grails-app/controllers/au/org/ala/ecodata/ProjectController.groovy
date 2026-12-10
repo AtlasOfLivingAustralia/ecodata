@@ -86,7 +86,7 @@ class ProjectController {
                         List siteIdList = (siteIds ?: null)?.split(',') as List
                         Map geojson = projectService.toGeoJSON([p.projectId], siteIdList)
                         response.setContentType("application/octet-stream")
-                        response.setHeader("Content-disposition", "filename=projectSites.json")
+                        response.setHeader("Content-disposition", "filename=projectSites.geojson")
                         response.outputStream << (geojson as JSON).toString()
                         response.outputStream.flush()
                     }
