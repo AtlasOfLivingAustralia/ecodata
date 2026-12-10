@@ -7,7 +7,7 @@ import org.apache.lucene.search.TotalHits
 import org.elasticsearch.action.search.SearchResponse
 import org.elasticsearch.search.SearchHit
 import org.elasticsearch.search.SearchHits
-import grails.test.mongodb.MongoSpec
+import org.springframework.context.MessageSource
 
 /**
  * Specification for the ReportService.
@@ -20,6 +20,7 @@ class ReportServiceSpec extends MongoSpec implements ServiceUnitTest<ReportServi
     UserService userService = Mock(UserService)
     ActivityService activityService = Mock(ActivityService)
     AuthService authService = Mock(AuthService)
+    MessageSource messageSource = Stub(MessageSource)
 
 
     def setupSpec() {}
@@ -32,7 +33,17 @@ class ReportServiceSpec extends MongoSpec implements ServiceUnitTest<ReportServi
         service.activityService = activityService
         service.userService = userService
         service.authService = authService
+        service.messageSource = messageSource
         outputService.toMap(_) >> {Map output -> output}
+        messageSource.getMessage(_, _, _, _) >> { String code, Object[] args, String defaultMessage, Locale locale ->
+            [
+                'accessLevel.hub.merit.caseManager': 'Officer',
+                'accessLevel.project.merit.admin': 'Admin',
+                'accessLevel.managementUnit.merit.admin': 'Admin',
+                'accessLevel.program.merit.admin': 'Admin',
+                'accessLevel.organisation.merit.admin': 'Admin'
+            ][code] ?: defaultMessage
+        }
 
         deleteAll()
     }
@@ -43,6 +54,7 @@ class ReportServiceSpec extends MongoSpec implements ServiceUnitTest<ReportServi
 
     private void deleteAll() {
         User.findAll().each{it.delete()}
+        Hub.findAll().each{it.delete()}
         Project.findAll().each{it.delete()}
         ManagementUnit.findAll().each{it.delete()}
         Program.findAll().each{it.delete()}
@@ -439,10 +451,11 @@ class ReportServiceSpec extends MongoSpec implements ServiceUnitTest<ReportServi
         CSVReader reader = new CSVReader(new StringReader(stringWriter.toString()))
         List<String[]> lines = reader.readAll().collect{Arrays.asList(it).collect{it?.trim()}}
         lines[0] == "User Id, Name, Email, Last Login, Role, Type, ID, Grant ID, External ID, Name, Program, Sub Program, Access Role".split(", ")
-        lines[1] == [userId, "User 1", "email", "Fri Jan 01 11:00:00 AEDT 2021", "caseManager", "Project", "p1", "Grant 1", "External 1", "Project 1", "Program 1", "", "admin"]
-        lines[2] == ["", "", "", "", "", "Project", "p3", "Grant 3", "External 3", "Project 3", "Program 1", "", "admin"]
-        lines[3] == ["", "", "", "", "", "Management Unit", "m1", "", "", "MU 1", "admin"]
-        lines[4] == ["", "", "", "", "", "Program", "prg2", "", "", "Program 2", "admin"]
+        lines[1] == [userId, "User 1", "email", "Fri Jan 01 11:00:00 AEDT 2021", "Officer", "Project", "p1", "Grant 1", "External 1", "Project 1", "Program 1", "", "Admin"]
+        lines[2] == [userId, "User 1", "email", "Fri Jan 01 11:00:00 AEDT 2021", "Officer", "Project", "p3", "Grant 3", "External 3", "Project 3", "Program 1", "", "Admin"]
+        lines[3] == [userId, "User 1", "email", "Fri Jan 01 11:00:00 AEDT 2021", "Officer", "Management Unit", "m1", "", "", "MU 1", "", "", "Admin"]
+        lines[4] == [userId, "User 1", "email", "Fri Jan 01 11:00:00 AEDT 2021", "Officer", "Program", "prg2", "", "", "Program 2", "", "", "Admin"]
+        lines[5] == [userId, "User 1", "email", "Fri Jan 01 11:00:00 AEDT 2021", "Officer", "Organisation", "org1", "", "", "Organisation 1", "", "", "Admin"]
 
     }
 
@@ -460,6 +473,7 @@ class ReportServiceSpec extends MongoSpec implements ServiceUnitTest<ReportServi
      */
     private void createDataForUserReport(String userId) {
         String hubId = "h1"
+        new Hub(hubId:hubId, urlPath:'merit').save(flush:true)
         User user = new User(userId:userId)
         user.loginToHub(hubId, DateUtil.parse("2021-01-01T00:00:00Z"))
         user.save()
@@ -472,6 +486,8 @@ class ReportServiceSpec extends MongoSpec implements ServiceUnitTest<ReportServi
         configureManagementUnits(managementUnits, userId)
         Map programs = ["prg1":"h2", "prg2":"h1"]
         configurePrograms(programs, userId)
+        Map organisations = ["org1":"h1", "org2":"h2"]
+        configureOrganisations(organisations, userId)
     }
 
     private void configureProjects(Map spec, String userId) {
@@ -480,6 +496,14 @@ class ReportServiceSpec extends MongoSpec implements ServiceUnitTest<ReportServi
             count++
             new Project(projectId:k, name:"Project $count", grantId:"Grant $count", externalId:"External $count", hubId:v, programId:"prg1").save()
             new UserPermission(userId:userId, entityType:Project.name, entityId:k, accessLevel: AccessLevel.admin).save()
+        }
+    }
+
+    private void configureOrganisations(Map spec, String userId) {
+        int count = 0
+        spec.each { k, v ->
+            new Organisation(organisationId:k, name:"Organisation "+ (++count), hubId:v).save()
+            new UserPermission(userId:userId, entityType:Organisation.name, entityId:k, accessLevel: AccessLevel.admin).save()
         }
     }
 

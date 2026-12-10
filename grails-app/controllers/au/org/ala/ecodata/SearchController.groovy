@@ -15,6 +15,7 @@ import org.elasticsearch.search.SearchHits
 import org.elasticsearch.search.aggregations.bucket.terms.ParsedTerms
 import org.elasticsearch.search.aggregations.bucket.terms.Terms
 
+import java.nio.charset.StandardCharsets
 import java.text.SimpleDateFormat
 
 import static au.org.ala.ecodata.ElasticIndex.*
@@ -656,10 +657,9 @@ class SearchController {
         String hubId = userSummaryReportCommand.hubId
 
         Closure doDownload = { OutputStream outputStream, GrailsParameterMap paramMap ->
-            try {
-                outputStream.withPrintWriter { writer ->
-                    reportService.userSummary(hubId, writer)
-                }
+            try (PrintWriter writer = new PrintWriter(new OutputStreamWriter(outputStream, StandardCharsets.UTF_8))) {
+                writer.print("\uFEFF") // add BOM for Excel to recognise UTF-8
+                reportService.userSummary(hubId, writer)
             }
             catch (Exception e) {
                 log.error("There was an error running the user report for hubId "+hubId, e)
