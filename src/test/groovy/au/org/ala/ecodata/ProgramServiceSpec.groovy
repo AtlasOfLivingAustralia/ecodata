@@ -65,6 +65,38 @@ class ProgramServiceSpec extends MongoSpec implements ServiceUnitTest<ProgramSer
         1 * elasticSearchService.reindexProjectsWithCriteriaAsync([programId:'1'])
     }
 
+    void "update reindexes projects when program config #configKey changes from #oldValue to #newValue"() {
+        setup:
+        Program program = new Program(programId: '1', name: 'test program', config: [(configKey): oldValue])
+        program.save(flush: true, failOnError: true)
+
+        when:
+        service.update('1', [config: [(configKey): newValue]])
+
+        then:
+        1 * elasticSearchService.reindexProjectsWithCriteriaAsync([programId: '1'])
+
+        where:
+        configKey    | oldValue | newValue
+        'visibility' | 'public' | 'private'
+        'visibility' | 'private'| null
+        'privateSites' | false  | true
+        'privateSites' | true   | false
+    }
+
+    void "update does not reindex projects when no indexing properties change"() {
+        setup:
+        Program program = new Program(programId: '1', name: 'test program', description: 'old description',
+                config: [visibility: 'public', privateSites: true])
+        program.save(flush: true, failOnError: true)
+
+        when:
+        service.update('1', [description: 'new description'])
+
+        then:
+        0 * elasticSearchService.reindexProjectsWithCriteriaAsync(_)
+    }
+
     void "update existing Parent with new parent program"(){
         setup:
 

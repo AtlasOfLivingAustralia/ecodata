@@ -41,16 +41,27 @@ class ProgramService {
 
     Program update(String id, Map properties) {
         Program program = get(id)
-        String originalName = program.name
+        boolean reindex = projectsNeedReindexing(program, properties)
         updateParent(program, properties)
         program.properties = properties
         program.save(flush:true)
 
-        // Update the project search index if the program name has changed.
-        if (originalName != properties.name) {
-             elasticSearchService.reindexProjectsWithCriteriaAsync([programId:id])
+        if (reindex) {
+            elasticSearchService.reindexProjectsWithCriteriaAsync([programId:id])
         }
         return program
+    }
+
+    /**
+     * Projects in a program include the program name in the indexed document.
+     * Projects or their sites can also be excluded from indexing by Program configuration.
+     * Hence we check if any of these attributes that affect Project indexing have changed, and if so
+     * we trigger all Projects in the Program to be re-indexed.
+     */
+    private static boolean projectsNeedReindexing(Program current, Map newProperties) {
+        newProperties.containsKey('name') && newProperties.name != current.name ||
+        newProperties.config instanceof Map && newProperties.config.containsKey('visibility') && newProperties.config.visibility != current.config?.visibility ||
+        newProperties.config instanceof Map && newProperties.config.containsKey('privateSites') && newProperties.config.privateSites != current.config?.privateSites
     }
 
     /**
