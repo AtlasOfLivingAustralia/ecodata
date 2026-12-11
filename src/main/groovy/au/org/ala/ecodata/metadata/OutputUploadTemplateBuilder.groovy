@@ -7,6 +7,8 @@ import org.apache.poi.ss.util.CellRangeAddressList
 import org.apache.poi.ss.util.CellReference
 import pl.touk.excel.export.multisheet.AdditionalSheet
 
+import java.text.ParseException
+
 @Slf4j
 class OutputUploadTemplateBuilder extends XlsExporter {
     static final String SERIAL_NUMBER_NAME = 'Serial Number'
@@ -18,18 +20,13 @@ class OutputUploadTemplateBuilder extends XlsExporter {
     boolean editMode = false
     boolean extraRowsEditable = true
     boolean autoSizeColumns = true
-    boolean includeDataPathHeader = false
-    def additionalFieldsForDataTypes
+    boolean includeSerialNumber = false
 
-    public OutputUploadTemplateBuilder(filename, outputName, model) {
-        super(filename)
-        this.outputName = outputName
-        this.model = model.findAll{!it.computed}
-        this.editMode = false
-        this.autoSizeColumns = true
-    }
+    Map additionalFieldsForDataTypes
+    Map hints = [:]
+    static final int DEFAULT_NUMBER_OF_COLUMNS_FOR_MULTISELECT = 3
 
-    public OutputUploadTemplateBuilder(filename, outputName, model, data, boolean editMode = false, boolean extraRowsEditable = true, boolean autoSizeColumns = true, boolean includeDataPathHeader) {
+    OutputUploadTemplateBuilder(filename, outputName, model, data, boolean editMode = false, boolean extraRowsEditable = true, boolean autoSizeColumns = true, boolean includeSerialNumber, Map hints = [:], Map additionalFieldsForDataTypes = [:]) {
         super(filename)
         this.outputName = outputName
         this.model = model.findAll{!it.computed}
@@ -37,150 +34,154 @@ class OutputUploadTemplateBuilder extends XlsExporter {
         this.editMode = editMode
         this.extraRowsEditable = extraRowsEditable
         this.autoSizeColumns = autoSizeColumns
-        this.includeDataPathHeader = includeDataPathHeader
+        this.includeSerialNumber = includeSerialNumber
+        this.hints = hints
+        this.additionalFieldsForDataTypes = additionalFieldsForDataTypes
     }
 
-
-    public void build() {
-
-        def headers = model.collect {
-            def label = it.label ?: it.name
-            if (it.dataType == 'species') {
-                label += ' (Scientific Name Only)'
+    /**
+     * When building an output template, if any of the fields are multiselect
+     * we allow each value to be added in a new column.
+     * When data has been supplied to be included in the template, we need
+     * to ensure that there are at least enough columns for each multiselect field
+     * to be able to include all of the supplied data.
+     * e.g. if the supplied data for a multi-select field includes 4 selections for one row,
+     * we need to have at least 4 columns for that field in the template to be able to include all of the supplied data.
+     */
+    private void modifyMultiselectHintsBasedOnData() {
+        model.each {
+            if (OutputModelProcessor.isMultiSelect(it)) {
+                // If data has been supplied for the multi-select field, we need to create enough columns to cover the maximum number of selections
+                // across all rows.
+                int maxSelections = DEFAULT_NUMBER_OF_COLUMNS_FOR_MULTISELECT
+                if (data) {
+                    data.each { row ->
+                        def value = row[it.name]
+                        if (!(value instanceof List)) {
+                            return
+                        }
+                        maxSelections = Math.max(maxSelections, value.size())
+                    }
+                }
+                if (!hints[it.name]) {
+                    hints[it.name] = [:]
+                }
+                hints[it.name].numColumns = maxSelections
             }
-            label
         }
-        AdditionalSheet outputSheet = addSheet(outputName, headers)
-
-        new ValidationProcessor(getWorkbook(), outputSheet.sheet, model).process()
-
-        new OutputDataProcessor(getWorkbook(), outputSheet.sheet, model, data, getStyle(), editMode, extraRowsEditable).process()
-
-        finalise(outputSheet)
     }
 
-    public void buildGroupHeaderList() {
-
-        def groupHeaders = []
-        def lastHeader = ""
-        boolean fillHeader = false
-
-        def headers = model.collect {
-                if (it.header && it.header != lastHeader) {
-                    groupHeaders.add(it.header)
-                    lastHeader = it.header
-                    fillHeader = true
-                } else {
-                    groupHeaders.add("")
-                }
-
-                def label = it.label ?: it.name
-                if (it.dataType == 'species') {
-                    label += ' (Scientific Name Only)'
-                }
-                label
+    private static String processNodeHeaders(String path, Map node, String lastHeader, List headers, List dataPathHeader, List groupHeaders, List augmentedModel, List dataColumns, Map source) {
+        String fullPath = path ? path + '.' + node.name : node.name
+        // Use the parent path as the group identifier so columns under the
+        // same parent share a style, while a change in parent (or nesting
+        // level) triggers a new style.  For multi-column fields (e.g.
+        // multiselect), use a distinct group so all columns for that field
+        // are visually grouped together and stand out from neighbours.
+        String parentPath = path ?: "root"
+        String groupHeader = parentPath
+        if (OutputModelProcessor.isMultiSelect(node)) {
+            groupHeader = "multi:"+parentPath
         }
+        groupHeaders.add(groupHeader)
+        lastHeader = parentPath
 
-        if (!fillHeader) groupHeaders = null
+        dataPathHeader.add(fullPath)
+        headers.add(node.label ?: node.name)
+        augmentedModel.add(node)
+        dataColumns.add(source + [node: node])
 
-        AdditionalSheet outputSheet = addSheet(outputName, headers, groupHeaders)
-
-        new ValidationProcessor(getWorkbook(), outputSheet.sheet, model).process()
-
-        new OutputDataProcessor(getWorkbook(), outputSheet.sheet, model, data, getStyle(), editMode, extraRowsEditable).process()
-
-        finalise()
+        lastHeader
     }
 
-    void buildDataPathHeaderList() {
+    void build() {
 
         def groupHeaders = []
         def dataPathHeader = []
         def headers = []
         def lastHeader = ""
-        boolean fillHeader = false
-        int startIndex = 1
-        List augmentedModel = [[
-            name: SERIAL_NUMBER_DATA,
-            label: SERIAL_NUMBER_NAME,
-            dataType: 'number',
-            required: true
-       ]]
 
-        if (includeDataPathHeader){
+        List augmentedModel = []
+        List dataColumns = []
+        if (includeSerialNumber){
             headers.add(SERIAL_NUMBER_NAME)
             dataPathHeader.add(SERIAL_NUMBER_DATA)
+            groupHeaders.add(SERIAL_NUMBER_DATA)
+            augmentedModel << [
+                   name: SERIAL_NUMBER_DATA,
+                   label: SERIAL_NUMBER_NAME,
+                   dataType: 'number',
+                   required: true
+           ]
+            dataColumns << [node: augmentedModel.last(), name: SERIAL_NUMBER_DATA]
         }
-
-
+        else {
+            augmentedModel = []
+        }
+        modifyMultiselectHintsBasedOnData()
         model.eachWithIndex { it, index ->
-            def path
-            if (it.header && it.header != lastHeader) {
-                groupHeaders.add(it.header)
-                lastHeader = it.header
-                fillHeader = true
-            } else {
-                groupHeaders.add("")
-            }
-
-
-
-            def label = it.label ?: it.name
-            path = it.path ? it.path : it.name
             switch (it.dataType) {
                 case 'species':
-                    additionalFieldsForDataTypes?.species.fields.each {
-                        dataPathHeader.add(path + '.' + it.name)
-                        headers.add(it.label)
-                        augmentedModel.add(startIndex, it)
-                        startIndex ++
+                    List fields = additionalFieldsForDataTypes[it.dataType]?.fields
+                    if (!fields) {
+                        Map speciesNode = it + [label: it.label + " (Scientific Name Only)"]
+                        processNodeHeaders(it.path, speciesNode, lastHeader, headers, dataPathHeader, groupHeaders, augmentedModel, dataColumns, [name: it.name])
+                        break
                     }
-                    break
+                    // If there are additional fields, fall through to the next case as they are handled the same.
                 case 'image':
-                    additionalFieldsForDataTypes?.image.fields.each {
-                        dataPathHeader.add(path + '.' + it.name)
-                        headers.add(it.label)
-                        augmentedModel.add(startIndex, it)
-                        startIndex ++
+                    List fields = additionalFieldsForDataTypes[it.dataType]?.fields
+                    if (fields) {
+                        String path = it.path ? it.path + '.' + it.name : it.name
+                        fields.each { Map field ->
+                            lastHeader = processNodeHeaders(path, field, lastHeader, headers, dataPathHeader, groupHeaders, augmentedModel, dataColumns, [name: it.name, field: field.name])
+                        }
                     }
                     break
                 case 'geoMap':
-                    additionalFieldsForDataTypes?.geoMap.fields.each {
-                        dataPathHeader.add(path + it.name)
-                        headers.add(it.label)
-                        augmentedModel.add(startIndex, it)
-                        startIndex ++
+                    List fields = additionalFieldsForDataTypes[it.dataType]?.fields
+                    if (fields) {
+                        // GeoMap is not treated as a nested object, instead as a set of fields in the
+                        // parent path.  This is because of how the data is stored in the data model by the geoMap data type implementation
+                        String path = it.path
+                        String name = it.name
+                        fields.each { Map field ->
+                            Map copyOfField = new HashMap(field)
+                            copyOfField.name = name+field.name
+                            lastHeader = processNodeHeaders(path, copyOfField, lastHeader, headers, dataPathHeader, groupHeaders, augmentedModel, dataColumns, [name: copyOfField.name])
+                        }
                     }
                     break
+                case 'stringList':
+                case 'text':
+                    int numColumns = hints[it.name]?.numColumns ?: 1
+                    for (int i=0; i<numColumns; i++) {
+                        lastHeader = processNodeHeaders(it.path, it, lastHeader, headers, dataPathHeader, groupHeaders, augmentedModel, dataColumns, [name: it.name, selectionIndex: i])
+                    }
+                    break;
                 default:
-                    dataPathHeader.add(path)
-                    headers.add(label)
-                    augmentedModel.add(startIndex, it)
-                    startIndex ++
+                    lastHeader = processNodeHeaders(it.path, it, lastHeader, headers, dataPathHeader, groupHeaders, augmentedModel, dataColumns, [name: it.name])
                     break
             }
-
-
         }
 
-        if (!fillHeader) groupHeaders = null
 
         AdditionalSheet outputSheet = addSheet(outputName, headers, groupHeaders, dataPathHeader)
 
-        // todo: re-enable validation for data path header
-        if (!includeDataPathHeader) {
-            new ValidationProcessor(getWorkbook(), outputSheet.sheet, model).process()
+        if (!includeSerialNumber) {
+            Row firstRow = outputSheet.sheet.getRow(0)
+            if (firstRow) {
+                firstRow.setZeroHeight(true)
+            }
         }
-        else {
-            new ValidationProcessor(getWorkbook(), outputSheet.sheet, augmentedModel).process(2)
-        }
+        final int firstDataRow = 2
+        new ValidationProcessor(getWorkbook(), outputSheet.sheet, augmentedModel, hints).process(firstDataRow)
+        new OutputDataProcessor(getWorkbook(), outputSheet.sheet, dataColumns, data, getStyle(), editMode, extraRowsEditable).process(firstDataRow)
 
-        new OutputDataProcessor(getWorkbook(), outputSheet.sheet, model, data, getStyle(), editMode, extraRowsEditable).process()
-
-        finalise()
+        finalise(outputSheet)
     }
 
-    private int widthFromString(String widthString, int defaultWidth) {
+    private static int widthFromString(String widthString, int defaultWidth) {
         int width = defaultWidth
 
         // Strip non-numerics to allow for trailing '%' / 'px' / 'em', if the model
@@ -233,18 +234,19 @@ class OutputDataProcessor {
 
     private Workbook workbook
     private Sheet sheet
-    def model
+    List<Map> columns
     def data
     def rowHeaderStyle
     boolean editMode
     boolean extraRowsEditable
     CellStyle unlockedCellStyle
+    CellStyle dateCellStyle
 
     /**
      *
      * @param workbook The Excel workbook to populate
      * @param sheet The sheet/tab to populate
-     * @param model The model describing the data
+     * @param columns The emitted columns and their data sources
      * @param data The data to add to the sheet
      * @param rowHeaderStyle Cell style for the column headers
      * @param editMode true if this workbook is being populated for the purposes of uploading data for an activity / table.  If
@@ -252,97 +254,122 @@ class OutputDataProcessor {
      * @param extraRowsEditable only used if editMode is true.  If so, extra rows will be able to be added to the data populated in the sheet.
      * Otherwise the cells in the extra rows will be locked.
      */
-    public OutputDataProcessor(workbook, sheet, model, data, rowHeaderStyle, boolean editMode = false, boolean extraRowsEditable = true){
+    public OutputDataProcessor(Workbook workbook, Sheet sheet, List<Map> columns, List<Map> data, rowHeaderStyle, boolean editMode = false, boolean extraRowsEditable = true) {
         this.workbook = workbook
         this.sheet = sheet
-        this.model = model
+        this.columns = columns
         this.data = data
         this.rowHeaderStyle = rowHeaderStyle
         this.editMode = editMode
         this.extraRowsEditable = extraRowsEditable
 
+        // Apply date format after other style overrides to ensure it is not lost
+        dateCellStyle = workbook.createCellStyle()
+        short formatId = (short) BuiltinFormats.getBuiltinFormat("m/d/yy") // Localised date format
+        dateCellStyle.setDataFormat(formatId)
         if (editMode) {
-            unlockedCellStyle =  workbook.createCellStyle();
-            unlockedCellStyle.setLocked(false);
+            unlockedCellStyle =  workbook.createCellStyle()
+            unlockedCellStyle.setLocked(false)
+            dateCellStyle.setLocked(false)
         }
     }
 
-    private void protectSheet() {
-
-        sheet.protectSheet("")
-        sheet.getCTWorksheet().getSheetProtection().setFormatColumns(false)
-
-        // If we allow extra rows to be added, by default make editable columns editable for the whole sheet.
-        if (extraRowsEditable) {
-            model.eachWithIndex { modelVal, i ->
-                if (!modelVal.readOnly)  {
-                    sheet.setDefaultColumnStyle(i, unlockedCellStyle)
-                }
+    private static Date parseDate(value) {
+        Date dateValue = null
+        if (value instanceof Date) {
+            dateValue = value
+        }
+        else if (value instanceof String) {
+            try {
+                dateValue = au.org.ala.ecodata.DateUtil.parse(value)
             }
+            catch (ParseException e) {
+                log.info("Unable to parse date value ${value} in output template upload, leaving cell blank")
+            }
+
         }
+        return dateValue
     }
 
-    public void process() {
-
-        if (editMode) {
-            protectSheet()
-        }
+    public void process(int firstRow = 1) {
 
         data?.eachWithIndex { rowValue, rowCount ->
-            Row row = sheet.createRow((rowCount+1))
+            Row row = sheet.createRow((rowCount+firstRow))
 
             def dataType, value, rowHeader
-            model.eachWithIndex { modelVal, i ->
-                value = rowValue[modelVal.name] ?: ''
+            columns.eachWithIndex { Map column, int columnIndex ->
+                Map modelVal = column.node
+                value = rowValue[column.name]
+                if (column.containsKey('field')) {
+                    value = value instanceof Map ? value[column.field] : null
+                }
+                value = value ?: ''
 
                 dataType = modelVal.dataType
+                if (OutputModelProcessor.isMultiSelect(modelVal)) {
+                    dataType = 'stringList' // work around some forms declared with a data type of 'text' and a view type of 'select2Many'.
+                }
                 rowHeader = modelVal.rowHeader
 
-                Cell cell = row.createCell(i)
+                int i = column.selectionIndex ?: 0
+                Cell cell = row.createCell(columnIndex)
 
-                switch(dataType){
+                switch (dataType) {
                     case 'number':
                         try {
                             cell.setCellValue(new BigDecimal(value))
                         }
                         catch (NumberFormatException e) {
                             cell.setCellValue(0)
-                            log.warn("Invalid numeric value: "+value)
+                            log.warn("Invalid numeric value: " + value)
                         }
 
                         break
                     case 'species':
-                        cell.setCellValue(value?value.name:'')
+                        // Upload expects scientific name only so if we download with data, when we re-upload it
+                        // won't match if we include the common name as well.
+                        cell.setCellValue(value ? (value.scientificName ?: value.name) : '')
                         break
                     case 'stringList':
-                        if (value) {
-                            if (value instanceof List) {
-                                value = new ArrayList(value) // Copy the list to avoid JSONArray "join" behaviour
-                            }
-                            else {
-                                value = [value]
+                        if (value instanceof List) {
+                            if (i<value.size()) {
+                                cell.setCellValue(value[i]?.toString() ?: '')
+                            } else {
+                                cell.setCellValue('')
                             }
                         }
-                        cell.setCellValue(value?value.join(','):'')
+                        else {
+                            cell.setCellValue(i==0 ? value.toString() : '')
+                        }
                         break
                     case 'feature':
                         cell.setCellValue("")
                         break
                     case 'date':
+                        if (value instanceof Number) {
+                            cell.setCellValue(value.doubleValue())
+                        }
+                        else {
+                            Date dateValue = parseDate(value)
+                            if (dateValue) {
+                                cell.setCellValue(dateValue)
+                            }
+                        }
+                        cell.setCellStyle(dateCellStyle)
+                        break
                     case 'text':
                     default:
                         cell.setCellValue(value.toString())
                         break
                 }
-                if(rowHeader){
+                if (rowHeader) {
                     cell.setCellStyle(rowHeaderStyle)
                 }
-                if (editMode) {
+                if (editMode && dataType != 'date') {
                     if (!modelVal.readOnly) {
                         cell.setCellStyle(unlockedCellStyle)
                     }
                 }
-
             }
         }
     }
@@ -352,12 +379,14 @@ class ValidationProcessor extends OutputModelProcessor {
 
     private Workbook workbook
     private Sheet sheet
-    def model
+    List<Map> model
+    Map hints = [:]
 
-    public ValidationProcessor(workbook, sheet, model) {
+    public ValidationProcessor(Workbook workbook, Sheet sheet, List<Map> model, Map hints = [:]){
         this.workbook = workbook
         this.sheet = sheet
         this.model = model
+        this.hints = hints
     }
 
     public void process(int firstRow = 1) {
@@ -368,14 +397,14 @@ class ValidationProcessor extends OutputModelProcessor {
         workbook.setSheetHidden(workbook.getSheetIndex(validationSheet), true)
 
         ExcelValidationContext context = new ExcelValidationContext([currentSheet:sheet, validationSheet:validationSheet])
-        ValidationHandler validationHandler = new ValidationHandler()
+        ValidationHandler validationHandler = new ValidationHandler(hints)
         validationHandler.firstRow = firstRow
-        model.eachWithIndex{node, i ->
-            context.currentColumn = i
+        int currentColumn = 0
+        model.each { Map node ->
+            context.currentColumn = currentColumn++
             processNode(validationHandler, node, context)
         }
     }
-
 
 }
 
@@ -390,8 +419,13 @@ class ExcelValidationContext implements OutputModelProcessor.ProcessingContext {
 class ValidationHandler implements OutputModelProcessor.Processor<ExcelValidationContext> {
     int firstRow = 1
     final int MAX_ROWS = 1000
+    Map hints = [:]
 
-    def addValidation(node, context, constraint = null) {
+    ValidationHandler(Map hints = [:]) {
+        this.hints = hints
+    }
+
+    def addValidation(Map node, ExcelValidationContext context, DataValidationConstraint constraint = null, String message = null) {
 
         DataValidationHelper dvHelper = context.currentSheet.getDataValidationHelper();
         OutputMetadata.ValidationRules rules = new OutputMetadata.ValidationRules(node)
@@ -400,10 +434,32 @@ class ValidationHandler implements OutputModelProcessor.Processor<ExcelValidatio
         if (rules.isMandatory()) {
             dataValidation.setEmptyCellAllowed(false)
         }
-        dataValidation.setErrorStyle(DataValidation.ErrorStyle.STOP);
-        dataValidation.setShowErrorBox(true);
+        dataValidation.setErrorStyle(DataValidation.ErrorStyle.STOP)
+        if (message) {
+            dataValidation.createErrorBox("Invalid Value", message)
+        }
+        dataValidation.setShowErrorBox(true)
 
         context.currentSheet.addValidationData(dataValidation);
+    }
+
+    static void addHeaderComment(ExcelValidationContext excelValidationContext, String message) {
+        Sheet sheet = excelValidationContext.currentSheet
+        int column = excelValidationContext.currentColumn
+        // Add a comment to the header cell to explain column validation rules
+        Drawing<?> drawing = sheet.createDrawingPatriarch()
+        CreationHelper factory = sheet.getWorkbook().getCreationHelper()
+        ClientAnchor anchor = factory.createClientAnchor()
+        anchor.setCol1(column)
+        anchor.setCol2(column + 3)
+        anchor.setRow1(1)
+        anchor.setRow2(6)
+        Comment comment = drawing.createCellComment(anchor)
+        RichTextString str = factory.createRichTextString(message)
+        comment.setString(str)
+        Cell headerCell = sheet.getRow(1).getCell(column)
+        headerCell.setCellComment(comment)
+
     }
 
     @Override
@@ -435,41 +491,83 @@ class ValidationHandler implements OutputModelProcessor.Processor<ExcelValidatio
         text(node, context)
     }
 
+    /**
+     * Extracts the constraints from the node configuration and writes them to the validation sheet.
+     * @param node The annotated model node.
+     * @param context The processing context.
+     * @return The list of constraints for use in the data validation formula and message.
+     */
+    private static List buildConstraintList(Map node, ExcelValidationContext context, Map hints) {
+        List constraints = []
+        if (node.constraints instanceof Map) {
+            if (node.constraints.type == 'computed') {
+                constraints = node.constraints.options?.collect { it.value }?.flatten()?.unique()
+            // Pre-populated constraints are complex and can depend on form rendering context (e.g. the project) so we use hints supplied by the caller to populate constraints
+            } else if (node.constraints.type == 'pre-populated') {
+                if (hints[node.name]?.constraints) {
+                    constraints = hints[node.name].constraints
+                }
+            }
+        } else {
+            constraints = node.constraints ?: []
+        }
+
+        constraints.eachWithIndex { value, i ->
+            Row row = context.validationSheet.getRow(i)
+            if (!row) {
+                row = context.validationSheet.createRow(i)
+            }
+            Cell cell = row.createCell(context.currentColumn)
+            cell.setCellValue(value)
+        }
+        return constraints
+    }
+
     @Override
     def text(Object node, ExcelValidationContext context) {
         if (node.constraints) {
-            List constraints = []
-            if (node.constraints instanceof Map == false || node.constraints instanceof Map && node.constraints.type != 'pre-populated') {
-                if (node.constraints instanceof Map && node.constraints.type == 'computed') {
-                    constraints = node.constraints.options?.collect{it.value}?.flatten()?.unique()
-                }
-                else {
-                    constraints = node.constraints
-                }
-                constraints.eachWithIndex { value, i ->
-                    Row row = context.validationSheet.getRow(i)
-                    if (!row) {
-                        row = context.validationSheet.createRow(i)
-                    }
-                    Cell cell = row.createCell(context.currentColumn)
-                    cell.setCellValue(value)
-                }
-                def colString = CellReference.convertNumToColString(context.currentColumn)
-                def rangeFormula = "'${context.validationSheet.getSheetName()}'!\$${colString}\$1:\$${colString}\$${constraints.size()}"
-
-                DataValidationHelper dvHelper = context.currentSheet.getDataValidationHelper();
-                DataValidationConstraint dvConstraint =
-                        dvHelper.createFormulaListConstraint(rangeFormula)
-
-
-                addValidation(node, context, dvConstraint)
-            }
+            List constraintList = buildConstraintList(node, context, hints)
+            createDropDownValidation(node, context, constraintList)
         }
+    }
+
+    private void createDropDownValidation(node, ExcelValidationContext context, List constraintList) {
+        if (!constraintList) {
+            return // We can't always construct constraints, e.g. pre-populated constraints without hints (which happens if the table has no rows at time of download)
+        }
+
+        String colString = CellReference.convertNumToColString(context.currentColumn)
+        String formula = "'${context.validationSheet.getSheetName()}'!\$${colString}\$1:\$${colString}\$${constraintList.size()}"
+        DataValidationHelper dvHelper = context.currentSheet.getDataValidationHelper();
+        DataValidationConstraint dvConstraint =
+                dvHelper.createFormulaListConstraint(formula)
+        addValidation(node, context, dvConstraint)
     }
 
     @Override
     def date(Object node, ExcelValidationContext context) {
+        addHeaderComment(context, "Please use the format dd/mm/yyyy for dates")
+        DataValidationHelper dvHelper = context.currentSheet.getDataValidationHelper()
+        OutputMetadata.ValidationRules rules = new OutputMetadata.ValidationRules(node)
 
+        def max = rules.max()
+        def min = rules.min()
+        if (!min) {
+            min = '2013-01-01'
+        }
+        def operator = max ? DataValidationConstraint.OperatorType.BETWEEN : DataValidationConstraint.OperatorType.GREATER_OR_EQUAL
+
+        DataValidationConstraint dvConstraint =
+                dvHelper.createDateConstraint(operator, min, max?max.toString():"", "yyyy-MM-dd")
+
+        addValidation(node, context, dvConstraint)
+
+        // Apply date format after other style overrides to ensure it is not lost
+        CellStyle dateCellStyle = context.currentSheet.workbook.createCellStyle()
+        short formatId = (short) BuiltinFormats.getBuiltinFormat("m/d/yy") // Localised date format
+        dateCellStyle.setDataFormat(formatId)
+
+        context.currentSheet.setDefaultColumnStyle(context.currentColumn, dateCellStyle)
     }
 
     @Override
@@ -484,12 +582,14 @@ class ValidationHandler implements OutputModelProcessor.Processor<ExcelValidatio
 
     @Override
     def species(Object node, ExcelValidationContext context) {
-
+        addHeaderComment(context, "Please enter only the scientific name of the species.  A lookup of the name will be performed during data import to match the name to an ALA taxon.")
     }
 
     @Override
     def stringList(Object node, ExcelValidationContext context) {
-
+        List constraintList = buildConstraintList(node, context, hints)
+        addHeaderComment(context, "For multiple selections, add each value in a separate column.  You may add new columns to the sheet as required but must use the same column heading for each.  Acceptable values are: " + constraintList.join(", "))
+        createDropDownValidation(node, context, constraintList)
     }
 
     def columnRange(int col) {
@@ -503,9 +603,13 @@ class ValidationHandler implements OutputModelProcessor.Processor<ExcelValidatio
     }
 
     @Override
-    def document(node, ExcelValidationContext context) {}
+    def document(node, ExcelValidationContext context) {
+        addHeaderComment(context, "Document uploads are not supported in this template.  Documents should be uploaded via the user interface after uploading the spreadsheet.")
+    }
 
     @Override
-    def feature(node, ExcelValidationContext context) {}
+    def feature(node, ExcelValidationContext context) {
+        addHeaderComment(context, "Uploading spatial data is not supported in this template.  Please enter spatial data via the user interface after uploading the spreadsheet.")
+    }
 
 }
