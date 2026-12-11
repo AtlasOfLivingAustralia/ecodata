@@ -2,6 +2,7 @@ package au.org.ala.ecodata
 
 import au.com.bytecode.opencsv.CSVReader
 import au.org.ala.web.AuthService
+import grails.test.mongodb.MongoSpec
 import grails.testing.services.ServiceUnitTest
 import org.apache.lucene.search.TotalHits
 import org.elasticsearch.action.search.SearchResponse
