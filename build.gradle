@@ -19,7 +19,7 @@ plugins {
     id "com.github.node-gradle.node" version "7.1.0"
     id 'jacoco'
     id "com.gorylenko.gradle-git-properties" version "2.5.2"
-    id 'com.skillsjars.gradle-plugin' version '0.1.4'
+    id 'com.skillsjars.gradle-plugin' version '0.2.0'
 }
 
 
@@ -90,7 +90,6 @@ dependencies {
         }
     }
     skill 'org.apache.grails.skills:grails-developer:8.0.0'
-    skill 'org.apache.grails.skills:grails-8-upgrade:8.0.0'
 
     developmentOnly("org.springframework.boot:spring-boot-devtools")
     implementation "org.springframework.boot:spring-boot-starter-logging"
