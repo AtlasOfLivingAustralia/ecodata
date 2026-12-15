@@ -29,6 +29,16 @@ class SpeciesConverter implements RecordFieldConverter {
 
         record.occurrenceID = record.outputSpeciesId = data[metadata.name]?.outputSpeciesId
 
+        String attributeName = metadata[DWC_ATTRIBUTE_NAME]
+        String expression = metadata[DWC_EXPRESSION]
+        if (attributeName && expression) {
+            Map contextCopy = new HashMap(context)
+            contextCopy.record = record
+            def result = evaluateExpression(expression, data, metadata[DWC_DEFAULT], metadata, contextCopy)
+            if (result != null)
+                record[attributeName] = result
+        }
+
         [record]
     }
 

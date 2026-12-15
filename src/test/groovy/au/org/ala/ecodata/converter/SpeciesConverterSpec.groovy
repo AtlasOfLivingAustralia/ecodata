@@ -34,4 +34,90 @@ class SpeciesConverterSpec extends Specification {
         result[0].vernacularName == "Silver Wattle"
     }
 
+    def "converter should evaluate expression in species record context and not mutate caller context"() {
+        setup:
+        Map data = [species: [scientificName: "Acacia dealbata", outputSpeciesId: "123"], agentAbundance: 10]
+        Map metadata = [
+                name: "species",
+                dwcAttribute: "individualCount",
+                returnType: "java.lang.Integer",
+                dwcExpression: "['context']['record']['scientificName'] == 'Acacia dealbata' ? ['agentAbundance'] : 0"
+        ]
+        Map context = [record: [scientificName: "Should not change"]]
+
+        when:
+        List<Map> result = new SpeciesConverter().convert(data, metadata, context)
+
+        then:
+        result.size() == 1
+        result[0].individualCount == 10
+        context.record.scientificName == "Should not change"
+    }
+
+    def "converter should skip expression assignment when attribute or expression is missing"() {
+        setup:
+        Map data = [species: [scientificName: "Acacia dealbata", outputSpeciesId: "123"], agentAbundance: 10]
+        List<Map> missingAttribute = new SpeciesConverter().convert(data, [name: "species", dwcExpression: "['agentAbundance']"])
+
+        when:
+        List<Map> missingExpression = new SpeciesConverter().convert(data, [name: "species", dwcAttribute: "individualCount"])
+
+        then:
+        missingAttribute.size() == 1
+        !missingAttribute[0].containsKey("individualCount")
+        missingExpression.size() == 1
+        !missingExpression[0].containsKey("individualCount")
+    }
+
+    def "converter should not assign dwcAttribute when expression result is null"() {
+        setup:
+        Map data = [species: [scientificName: "Acacia dealbata", outputSpeciesId: "123"]]
+        Map metadata = [name: "species", dwcAttribute: "individualCount", dwcExpression: "null"]
+
+        when:
+        List<Map> result = new SpeciesConverter().convert(data, metadata)
+
+        then:
+        result.size() == 1
+        !result[0].containsKey("individualCount")
+    }
+
+    def "converter should assign dwcDefault when expression evaluation fails"() {
+        setup:
+        Map data = [species: [scientificName: "Acacia dealbata", outputSpeciesId: "123"]]
+        Map metadata = [
+                name: "species",
+                dwcAttribute: "individualCount",
+                returnType: "java.lang.Integer",
+                dwcDefault: 7,
+                dwcExpression: "T(java.lang.Integer).parseInt('notANumber')"
+        ]
+
+        when:
+        List<Map> result = new SpeciesConverter().convert(data, metadata)
+
+        then:
+        result.size() == 1
+        result[0].individualCount == 7
+    }
+
+    def "converter should assign expression text when evaluation fails and dwcDefault is null"() {
+        setup:
+        Map data = [species: [scientificName: "Acacia dealbata", outputSpeciesId: "123"]]
+        String expression = "T(java.lang.Integer).parseInt('notANumber')"
+        Map metadata = [
+                name: "species",
+                dwcAttribute: "individualCount",
+                returnType: "java.lang.Integer",
+                dwcExpression: expression
+        ]
+
+        when:
+        List<Map> result = new SpeciesConverter().convert(data, metadata)
+
+        then:
+        result.size() == 1
+        result[0].individualCount == expression
+    }
+
 }
