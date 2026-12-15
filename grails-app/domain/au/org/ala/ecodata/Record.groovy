@@ -46,6 +46,7 @@ class Record {
     String json
     Integer outputItemId
     List measurementsOrFacts = []
+    String dataResourceUid
     String status = ACTIVE
 
     static transients = ['recordNumber']
@@ -79,6 +80,7 @@ class Record {
         name nullable: true
         vernacularName nullable: true
         scientificName nullable: true
+        dataResourceUid nullable: true
         measurementsOrFacts nullable: true
     }
 
