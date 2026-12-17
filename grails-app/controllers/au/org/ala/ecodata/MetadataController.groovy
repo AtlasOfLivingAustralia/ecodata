@@ -102,8 +102,9 @@ class MetadataController {
         def model
         if (activityFormName) {
             ActivityForm form = activityFormService.findActivityForm(activityFormName, activityFormVersion)
-            model = form?.sections?.find{it.name == outputName}
-            OutputMetadata metadata = new OutputMetadata(model?.template)
+            FormSection formSection = form?.sections?.find{it.name == outputName}
+            model = formSection?.template
+            OutputMetadata metadata = new OutputMetadata(model)
             annotatedModel = metadata.annotateDataModel()
         }
         else {
@@ -123,8 +124,11 @@ class MetadataController {
      */
     def excelOutputTemplate() {
 
-        def outputName, listName, data, expandList
-        boolean editMode, allowExtraRows, autosizeColumns, includeDataPathHeader
+        def outputName, listName, data, expandList, hints
+        boolean editMode, allowExtraRows, autosizeColumns
+        boolean includeExtraColumnsForDataTypes
+
+
         String activityForm
         Integer formVersion
         def json = request.getJSON()
@@ -136,9 +140,10 @@ class MetadataController {
             editMode = Boolean.valueOf(json.editMode)
             allowExtraRows = Boolean.valueOf(json.allowExtraRows)
             autosizeColumns = json.autosizeColumns != null ? Boolean.valueOf(json.autosizeColumns) : true
-            includeDataPathHeader = json.includeDataPathHeader != null ? Boolean.valueOf(json.includeDataPathHeader) : false
+            includeExtraColumnsForDataTypes = json.includeDataPathHeader != null ? Boolean.valueOf(json.includeDataPathHeader) : false
             data = json.data ? JSON.parse(json.data) : null
             expandList = json.expandList
+            hints = json.hints ? JSON.parse(json.hints) : [:]
 
         }
         else {
@@ -148,11 +153,16 @@ class MetadataController {
             editMode = params.getBoolean('editMode', false)
             allowExtraRows = params.getBoolean('allowExtraRows', false)
             autosizeColumns = params.getBoolean('autosizeColumns', true)
-            includeDataPathHeader = params.getBoolean('includeDataPathHeader', false)
+            // We now always include the path data header but for backwards compatibilty with BioCollect
+            // we use the includeDataPathHeader parameter to control whether we also include the additional columns for data types
+            // and serial numbers for multiple activity bulk upload
+            includeExtraColumnsForDataTypes = params.getBoolean('includeDataPathHeader', false)
             activityForm = params.activityForm
             formVersion = params.getInt('formVersion', null)
+            hints = params.hint ? JSON.parse(params.hint) : [:]
+            data = null
         }
-
+        boolean includeSerialNumbers = includeExtraColumnsForDataTypes
 
         if (!outputName) {
             def result = [status:400, error:'type is a required parameter']
@@ -174,37 +184,31 @@ class MetadataController {
         if (listName) {
             OutputMetadata outputMetadata = new OutputMetadata([dataModel:annotatedModel])
             Map listModel = outputMetadata.findDataModelItemByName(listName)
-            annotatedModel = listModel?.columns
+            annotatedModel = [listModel]
         }
 
 
         OutputUploadTemplateBuilder builder
-        if (expandList && expandList == 'true') {
 
-            def listModel = annotatedModel.grep{it.dataType == 'list'}
+        def listModel = annotatedModel.grep { it.dataType == 'list' }
 
-            listModel.each {
-                def nestedListName = it.name
-                def listColumns = it.columns
-                listColumns.each {
-                    it.header = nestedListName
-                    it.path = nestedListName + '.' + it.name
-                    annotatedModel.add(it)
-                }
+        listModel.each {
+            def nestedListName = it.name
+            def listColumns = it.columns
+            listColumns.each {
+                it.header = nestedListName
+                it.path = nestedListName
+                annotatedModel.add(it)
             }
-            annotatedModel = annotatedModel.grep{it.dataType != 'list'}
-            builder = new OutputUploadTemplateBuilder(fileName, outputName, annotatedModel, data ?: [], editMode, allowExtraRows, autosizeColumns);
-            builder.additionalFieldsForDataTypes = grailsApplication.config.getProperty('additionalFieldsForDataTypes', Map)
-            if(includeDataPathHeader) {
-                builder.buildDataPathHeaderList()
-            }
-            else {
-                builder.buildGroupHeaderList()
-            }
-        } else {
-            builder = new OutputUploadTemplateBuilder(fileName, outputName, annotatedModel, data ?: [], editMode, allowExtraRows, autosizeColumns);
-            builder.build()
         }
+        annotatedModel = annotatedModel.grep { it.dataType != 'list' && !it.computed }
+        Map additionalFieldsForDataTypes = [:]
+        if (includeExtraColumnsForDataTypes) {
+            additionalFieldsForDataTypes = grailsApplication.config.getProperty('additionalFieldsForDataTypes', Map)
+        }
+        builder = new OutputUploadTemplateBuilder(fileName, outputName, annotatedModel, data ?: [], editMode, allowExtraRows, autosizeColumns, includeSerialNumbers, hints, additionalFieldsForDataTypes)
+
+        builder.build()
 
         builder.setResponseHeaders(response)
 
@@ -233,18 +237,40 @@ class MetadataController {
         }
         String outputName = params.type
         String listName = params.listName
+        String activityForm = params.activityForm
+        Integer formVersion = params.getInt('formVersion', null)
 
-        if (file && outputName) {
+        // Backwards compatibility for BioCollect which only supplies the output name
+        // to this endpoint.
+        if (!activityForm) {
+            List<ActivityForm> forms = metadataService.findByOutputName(outputName)
+            if (forms) {
+                if (forms.size() > 1) {
+                    log.warn("More than one form defines a form section with name ${activityForm}, defaulting to the first form returned by the database which is ${activityForm}.  To avoid this warning, specify the activityForm parameter to identify which form to use.")
+                }
+                activityForm = forms[0].name
+            }
+        }
 
-            def data = metadataService.excelWorkbookToMap(file.inputStream, outputName, listName)
+        if (file && activityForm && outputName) {
+
+            def data = metadataService.excelWorkbookToMap(file.inputStream, activityForm, outputName, listName, formVersion, false)
 
             def result
-            if (!data) {
+            if (!data.success) {
                 response.status = 400
                 result = [status:400, error:'No data was found that matched the output description identified by the type parameter, please check the template you used to upload the data. ']
             }
             else {
-                result = [status: 200, data:data]
+                // The metadataService.excelWorkbookToMap method can support creation of
+                // multiple activities, each with multiple form sections.  This method takes
+                // a single activity and form section as input, so we can simplify the output format to
+                // match this use case.
+                def outputData = data.success?.first()?.find{it.outputName == outputName}?.data ?: [:]
+                if (listName) {
+                    outputData = outputData[listName] ?: []
+                }
+                result = [status: 200, data:outputData]
             }
             render result as JSON
 
@@ -264,11 +290,14 @@ class MetadataController {
         if (request.respondsTo('getFile')) {
             file = request.getFile('data')
         }
-        String outputName = params.type
+        String activityType = params.type
+        String outputName = params.outputName
+        String listName = params.listName
 
-        if (file && outputName) {
+        Integer formVersion = params.getInt('formVersion', null)
+        if (file && activityType) {
 
-            def data = metadataService.excelWorkbookToMap(file.inputStream, outputName, true)
+            def data = metadataService.excelWorkbookToMap(file.inputStream, activityType, outputName, listName, formVersion, true)
             def status = 200
 
             def result
@@ -293,52 +322,6 @@ class MetadataController {
             render result as JSON
         }
 
-    }
-
-    /**
-     * Returns an Excel template with data that can be populated  and uploaded.
-     */
-    def excelBulkActivityTemplate() {
-        def props = request.JSON
-        def activityType = props?.type
-        List activityIds = props?.ids?.split(',')
-
-        if (!activityType || !activityIds)  {
-            def result = [status:400, error:'type and ids are required']
-            render result as JSON
-            return null
-        }
-
-        def activityModel = metadataService.activitiesModel().activities.find { it.name == activityType }
-        def outputModels = activityModel.outputs?.collect {
-            [name:it, annotatedModel:metadataService.annotatedOutputDataModel(it), dataModel:metadataService.getDataModelFromOutputName(it)]
-        }
-
-        def activities = activityIds?.collect{act-> activityService.getAll(activityIds).find{it.activityId == act}}
-        def outputData = []
-        activities?.each { val ->
-            def project = projectService.get(val.projectId)
-            def data = [projectName: project.name,grantId:project.grantId]
-            if(val.outputs?.size() > 0) {
-                val.outputs?.each{ content ->
-                    outputData.add( data << content.data)
-                }
-            }
-            else {
-                outputData.add(data)
-            }
-        }
-
-        def model = [[name:"projectName", label:"Project Name",dataType:"text",description:"Project Description",rowHeader:true],
-                     [name:"grantId", label:"Project",dataType:"text",description:"Grant Id",rowHeader:true]]
-        outputModels?.first().annotatedModel.collect { model.add(it) }
-
-        def outputName = "${outputModels?.first().name}"
-        OutputUploadTemplateBuilder builder = new OutputUploadTemplateBuilder(outputName, outputName, model, outputData)
-        builder.build()
-        builder.setResponseHeaders(response)
-        builder.save(response.outputStream)
-        return null
     }
 
     def getLocationMetadataForPoint(double lat, double lng) {
