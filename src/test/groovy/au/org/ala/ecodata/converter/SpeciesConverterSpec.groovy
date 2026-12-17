@@ -120,4 +120,53 @@ class SpeciesConverterSpec extends Specification {
         result[0].individualCount == expression
     }
 
+    def "converter should evaluate additional dwcExpressions and merge results into species record"() {
+        setup:
+        Map data = [
+                species : [scientificName: "Acacia dealbata", commonName: "Silver Wattle", outputSpeciesId: "123"],
+                juvenile: 2,
+                adult   : 3
+        ]
+        Map metadata = [
+                name         : "species",
+                dwcAttribute : "individualCount",
+                returnType   : "java.lang.Integer",
+                dwcExpression: "['juvenile'] + ['adult']",
+                dwcExpressions: [
+                        [dwcAttribute: "occurrenceRemarks", dwcExpression: "['context']['record']['name'] + ' observed'"],
+                        [dwcAttribute: "organismQuantity", returnType: "java.lang.Integer", dwcExpression: "['juvenile']"]
+                ]
+        ]
+
+        when:
+        List<Map> result = new SpeciesConverter().convert(data, metadata)
+
+        then:
+        result.size() == 1
+        result[0].individualCount == 5
+        result[0].occurrenceRemarks == "Acacia dealbata observed"
+        result[0].organismQuantity == 2
+    }
+
+    def "converter should process dwcExpressions in order and skip null expression results"() {
+        setup:
+        Map data = [species: [scientificName: "Acacia dealbata", outputSpeciesId: "123"]]
+        Map metadata = [
+                name          : "species",
+                dwcExpressions: [
+                        [dwcAttribute: "individualCount", returnType: "java.lang.Integer", dwcExpression: "1"],
+                        [dwcAttribute: "individualCount", returnType: "java.lang.Integer", dwcExpression: "2"],
+                        [dwcAttribute: "occurrenceStatus", dwcExpression: "null"]
+                ]
+        ]
+
+        when:
+        List<Map> result = new SpeciesConverter().convert(data, metadata)
+
+        then:
+        result.size() == 1
+        result[0].individualCount == 2
+        !result[0].containsKey("occurrenceStatus")
+    }
+
 }
