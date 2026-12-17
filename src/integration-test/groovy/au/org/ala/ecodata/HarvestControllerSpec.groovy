@@ -241,7 +241,7 @@ class HarvestControllerSpec extends Specification {
                     List<String[]> lines = readerCSV.readAll()
                     List headers = lines[0]
                     List expectedHeaders = ["eventID","occurrenceID","basisOfRecord","scientificName","occurrenceStatus","individualCount"]
-                    List expectedValues = ["activity1","outputSpecies1","HumanObservation","Anura","present","1"]
+                    List expectedValues = ["activity1","outputSpecies1","HumanObservation","Anura","detected","1"]
                     expectedHeaders.eachWithIndex { header, index ->
                         int csvIndex = headers.findIndexOf { it == header }
                         assert lines[1][csvIndex] == expectedValues[index]
