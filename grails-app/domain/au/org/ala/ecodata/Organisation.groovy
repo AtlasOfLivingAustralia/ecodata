@@ -28,7 +28,7 @@ class Organisation {
     String orgType // Type name as selected in BioCollect/ Name from the ABN register
     List<String> businessNames
     String state
-    Integer postcode
+    String postcode
     List<ExternalId> externalIds // For financial system vendor codes/reference
     List<String> indigenousOrganisationRegistration
     List<AssociatedOrg> associatedOrgs // e.g. parent organisation such as for NSW LLS group
