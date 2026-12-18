@@ -101,7 +101,7 @@ class SpeciesConverterSpec extends Specification {
         result[0].individualCount == 7
     }
 
-    def "converter should assign expression text when evaluation fails and dwcDefault is null"() {
+    def "converter should return null when dwcDefault is null"() {
         setup:
         Map data = [species: [scientificName: "Acacia dealbata", outputSpeciesId: "123"]]
         String expression = "T(java.lang.Integer).parseInt('notANumber')"
@@ -117,7 +117,7 @@ class SpeciesConverterSpec extends Specification {
 
         then:
         result.size() == 1
-        result[0].individualCount == expression
+        result[0].individualCount == null
     }
 
     def "converter should evaluate additional dwcExpressions and merge results into species record"() {

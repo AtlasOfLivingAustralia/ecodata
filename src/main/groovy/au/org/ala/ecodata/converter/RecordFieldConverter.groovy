@@ -141,7 +141,7 @@ trait RecordFieldConverter {
         }
         catch (Exception ex) {
             data.remove('context')
-            return defaultValue == null ? expression : defaultValue
+            return defaultValue
         }
     }
 
