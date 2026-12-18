@@ -51,9 +51,7 @@ class SpeciesConverter implements RecordFieldConverter {
         if (attributeName && expression) {
             Map contextCopy = new HashMap(context)
             contextCopy.record = record
-            def result = evaluateExpression(expression, data, metadata[DWC_DEFAULT], metadata, contextCopy)
-            if (result != null)
-                record[attributeName] = result
+            record[attributeName] = evaluateExpression(expression, data, metadata[DWC_DEFAULT], metadata, contextCopy)
         }
     }
 

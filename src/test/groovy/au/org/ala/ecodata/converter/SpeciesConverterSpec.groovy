@@ -69,7 +69,7 @@ class SpeciesConverterSpec extends Specification {
         !missingExpression[0].containsKey("individualCount")
     }
 
-    def "converter should not assign dwcAttribute when expression result is null"() {
+    def "converter should assign dwcAttribute when expression result is null"() {
         setup:
         Map data = [species: [scientificName: "Acacia dealbata", outputSpeciesId: "123"]]
         Map metadata = [name: "species", dwcAttribute: "individualCount", dwcExpression: "null"]
@@ -79,7 +79,7 @@ class SpeciesConverterSpec extends Specification {
 
         then:
         result.size() == 1
-        !result[0].containsKey("individualCount")
+        result[0].individualCount == null
     }
 
     def "converter should assign dwcDefault when expression evaluation fails"() {
@@ -148,7 +148,7 @@ class SpeciesConverterSpec extends Specification {
         result[0].organismQuantity == 2
     }
 
-    def "converter should process dwcExpressions in order and skip null expression results"() {
+    def "converter should process dwcExpressions in order and assign null for null expression results"() {
         setup:
         Map data = [species: [scientificName: "Acacia dealbata", outputSpeciesId: "123"]]
         Map metadata = [
@@ -166,7 +166,7 @@ class SpeciesConverterSpec extends Specification {
         then:
         result.size() == 1
         result[0].individualCount == 2
-        !result[0].containsKey("occurrenceStatus")
+        result[0].occurrenceStatus == null
     }
 
 }
