@@ -39,7 +39,7 @@ class Record {
     Double generalizedDecimalLongitude
     Integer coordinateUncertaintyInMeters
     String occurrenceStatus
-    Integer individualCount = 1
+    Integer individualCount
     Integer numberOfOrganisms
     Date dateCreated
     Date lastUpdated
