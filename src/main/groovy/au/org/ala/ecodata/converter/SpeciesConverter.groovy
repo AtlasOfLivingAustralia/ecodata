@@ -29,7 +29,30 @@ class SpeciesConverter implements RecordFieldConverter {
 
         record.occurrenceID = record.outputSpeciesId = data[metadata.name]?.outputSpeciesId
 
+        evaluateExpressionAndUpdateRecord(metadata, context, record, data)
+        List<Map> expressions = metadata[DWC_EXPRESSIONS]
+        expressions?.each { Map expMetadata ->
+            evaluateExpressionAndUpdateRecord(expMetadata, context, record, data)
+        }
+
         [record]
+    }
+
+    /**
+     * Evaluate expression and update the record with the result if result is not null.
+     * @param metadata - contains dwcAttribute, dwcExpression, returnType and dwcDefault. dwcAttribute and dwcExpression are mandatory.
+     * @param context
+     * @param record
+     * @param data
+     */
+    void evaluateExpressionAndUpdateRecord(Map metadata, Map context, Map record, Map data) {
+        String attributeName = metadata[DWC_ATTRIBUTE_NAME]
+        String expression = metadata[DWC_EXPRESSION]
+        if (attributeName && expression) {
+            Map contextCopy = new HashMap(context)
+            contextCopy.record = record
+            record[attributeName] = evaluateExpression(expression, data, metadata[DWC_DEFAULT], metadata, contextCopy)
+        }
     }
 
     /**
