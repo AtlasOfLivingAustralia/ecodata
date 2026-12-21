@@ -99,7 +99,7 @@ type Organisation {
     entityType: String
     businessNames: [String]
     state: String
-    postcode: Int
+    postcode: String
     externalIds: [ExternalId]
     indigenousOrganisationRegistration: [String]
     associatedOrgs: [AssociatedOrg]
