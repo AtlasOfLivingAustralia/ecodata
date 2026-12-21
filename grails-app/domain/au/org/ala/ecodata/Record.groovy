@@ -38,7 +38,8 @@ class Record {
     Double generalizedDecimalLatitude
     Double generalizedDecimalLongitude
     Integer coordinateUncertaintyInMeters
-    Integer individualCount = 1
+    String occurrenceStatus
+    Integer individualCount
     Integer numberOfOrganisms
     Date dateCreated
     Date lastUpdated
@@ -69,6 +70,7 @@ class Record {
         generalizedDecimalLongitude nullable: true
         userId nullable: true
         coordinateUncertaintyInMeters nullable: true
+        occurrenceStatus nullable: true, blank: true
         individualCount nullable: true
         numberOfOrganisms nullable: true
         outputId nullable: true

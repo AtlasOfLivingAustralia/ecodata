@@ -18,6 +18,7 @@ trait RecordFieldConverter {
     static Log log = LogFactory.getLog(RecordFieldConverter.class)
     static String DWC_ATTRIBUTE_NAME = "dwcAttribute"
     static String DWC_EXPRESSION = "dwcExpression"
+    static String DWC_EXPRESSIONS = "dwcExpressions"
     static String DWC_DEFAULT = "dwcDefault"
     static String DWC_MEASUREMENT_VALUE = "measurementValue"
     static String DWC_MEASUREMENT_TYPE = "measurementType"
@@ -140,7 +141,7 @@ trait RecordFieldConverter {
         }
         catch (Exception ex) {
             data.remove('context')
-            return defaultValue == null ? expression : defaultValue
+            return defaultValue
         }
     }
 

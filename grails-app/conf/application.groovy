@@ -590,6 +590,9 @@ auth.baseUrl = 'https://auth-test.ala.org.au'
 userDetails.web.url = "${auth.baseUrl}/userdetails/"
 userDetails.api.url = "${auth.baseUrl}/userdetails/userDetails/"
 
+audit.thread.schedule.interval = 2000l
+audit.thread.max.messages = 500
+
 if (!grails.cache.ehcache) {
     grails {
         cache {
@@ -1753,15 +1756,23 @@ if (!darwinCore.termsGroupedByClass) {
                             "name"     : "occurrenceStatus",
                             "namespace": "dwc",
                             "code"     : { record, params ->
-                                String count = record?.individualCount?.toString()?.trim() ?: "1"
-                                try {
-                                    Integer.parseInt(count)
+                                // DWC vocabulary is now detected and notDetected
+                                String DETECTED = "detected", NOT_DETECTED = "notDetected", EMPTY = "";
+                                String constraints = [DETECTED, NOT_DETECTED, EMPTY], recordedValue = record?.occurrenceStatus
+                                if (recordedValue != null && constraints.contains(recordedValue)) {
+                                    return recordedValue
                                 }
-                                catch (NumberFormatException nfe) {
-                                    count == null
-                                }
+                                else {
+                                    String count = record?.individualCount?.toString()?.trim() ?: "1"
+                                    try {
+                                        Integer.parseInt(count)
+                                    }
+                                    catch (NumberFormatException nfe) {
+                                        count == null
+                                    }
 
-                                count == "0" ? "absent" : "present"
+                                    count == "0" ? NOT_DETECTED : DETECTED
+                                }
                             }
                     ],
                     [
