@@ -319,6 +319,21 @@ class MapServiceSpec extends Specification implements ServiceUnitTest<MapService
         3 * webService.doDelete(_, _) >> 200
     }
 
+    def "should report the styles that could not be deleted"() {
+        when:
+        Map result = service.deleteWorkspaceStyles()
+
+        then:
+        1 * webService.getJson(_, null, _) >> [styles: [style: [[name: 'a', href: 'http://a'], [name: 'b', href: 'http://b']]]]
+        2 * webService.doDelete(_, _) >>> statuses
+        result.message == message
+
+        where:
+        statuses   | message
+        [200, 200] | "Successfully deleted styles."
+        [200, 500] | "1 styles failed to delete."
+    }
+
     def "should get field mapping from mappings"() {
         def res
         when:

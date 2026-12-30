@@ -267,7 +267,7 @@ class MapService {
                 }
             }
 
-            if (failedDeletes.size() >= 0) {
+            if (failedDeletes.size() == 0) {
                 result.message = "Successfully deleted styles."
             } else {
                 result.message = "${failedDeletes.size() } styles failed to delete."
